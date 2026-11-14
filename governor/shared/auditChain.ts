@@ -15,9 +15,7 @@
  * So history can still be damaged, but it cannot be quietly rewritten. That is weaker
  * than an append-only store and much stronger than the plain table it replaces.
  *
- * Known limitation, stated rather than hidden: appends read the current head and then
- * write, so two truly simultaneous appends can both claim the same seq and fork the
- * chain. The verifier reports a fork distinctly from tampering instead of crying wolf.
+ * Appends through the service serialize head reads and writes in one transaction.
  */
 
 import { signMessage } from './signing.ts';
@@ -67,19 +65,13 @@ export { chainHead };
  * — a row written directly to the table has no hash and the verifier flags it.
  */
 export async function appendAudit(svc: any, fields: Record<string, any>): Promise<any> {
-  const head = await chainHead(svc);
-  const row = { ...fields, seq: head.seq + 1, prev_hash: head.hash };
-  const rowHash = await sha256Hex(canonicalRow(row));
-
-  let chainSignature = '';
-  try {
-    chainSignature = await signMessage(`chain\nv1\n${rowHash}`);
-  } catch {
-    // No signing secret: still chain the row. An unsigned row is reported as
-    // unsigned rather than silently accepted.
-  }
-
-  return await svc.entities.AuditLog.create({ ...row, row_hash: rowHash, chain_signature: chainSignature });
+  return await svc.auditLedger.withAppendLock(async (audit: any) => {
+    const head = await chainHead({ entities: { AuditLog: audit } });
+    const row = { ...fields, seq: head.seq + 1, prev_hash: head.hash };
+    const rowHash = await sha256Hex(canonicalRow(row));
+    const chainSignature = await signMessage(`chain\nv1\n${rowHash}`);
+    return await audit.create({ ...row, row_hash: rowHash, chain_signature: chainSignature });
+  });
 }
 
 export interface ChainProblem {
@@ -116,7 +108,7 @@ export async function verifyChain(svc: any, limit = 500): Promise<{
     }
 
     if (seenSeq.has(r.seq)) {
-      problems.push({ seq: r.seq, id, kind: 'fork', detail: `Sequence ${r.seq} is claimed by two rows — concurrent appends forked the chain here. This is a race, not evidence of tampering.` });
+      problems.push({ seq: r.seq, id, kind: 'fork', detail: `Sequence ${r.seq} is claimed by two rows — the chain has forked. Investigate legacy concurrent writes or modification.` });
     }
     seenSeq.set(r.seq, id);
 

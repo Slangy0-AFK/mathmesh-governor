@@ -147,6 +147,20 @@ test('reconciles a reservation to the observed prompt and response lengths', asy
   assert.equal(service.rows[0].tokens_total, 3);
 });
 
+test('reconciles valid provider usage and falls back on invalid counts', async () => {
+  const service = createService([{ id: 'one' }, { id: 'two' }]);
+  const actual = { promptText: 'abcd', responseText: '12345678' };
+  const reported = await reconcileTokens(service, 'one', {
+    ...actual, providerUsage: { input: 20, output: 10, total: 35 },
+  });
+  assert.deepEqual(reported, { tokens: 35, usageSource: 'provider' });
+  assert.equal(service.rows[0].tokens_total, 35);
+  const invalid = await reconcileTokens(service, 'two', {
+    ...actual, providerUsage: { input: -1, output: 10, total: 9 },
+  });
+  assert.deepEqual(invalid, { tokens: 3, usageSource: 'estimate' });
+});
+
 test('refunds an unused reservation so it no longer counts toward spend', async () => {
   const service = createService();
   const reservation = await reserveTokens(service, makePolicy(), {

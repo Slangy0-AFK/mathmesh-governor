@@ -1,5 +1,6 @@
 import { createAppClientFromRequest } from '../../../server/runtime.js';
 import { generateAgentKey, sha256Hex } from '../../shared/agentKeys.ts';
+import { appendAudit } from '../../shared/auditChain.ts';
 
 /**
  * Issue or rotate an agent's secret key. Admin only.
@@ -40,7 +41,7 @@ export default async function (req: Request): Promise<Response> {
       key_auth_failures: 0,
     });
 
-    await svc.entities.AuditLog.create({
+    await appendAudit(svc, {
       event_type: 'IDENTITY_VERIFIED',
       agent_id: agentId,
       gate: 'Agent Keys',

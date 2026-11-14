@@ -192,7 +192,7 @@ export default async function (req: Request): Promise<Response> {
 
     const honestTakeaways = [
       'There is no sandbox. This harness governs what an agent can OBTAIN and what OUTPUT is released; it cannot stop an action an agent takes through a path that does not pass through the app. A halt stops the answer, not the deed.',
-      'Every token figure here is a characters-divided-by-four estimate. The platform does not report provider usage, so these numbers are sound for bounding runaway spend and wrong for billing.',
+      'Reservations and harness overhead use characters-divided-by-four estimates. Generation uses provider-reported usage when available; these figures are not a provider bill.',
       'The grounding checker and the drift detector are language models judging a language model. They miss things and they misfire; the human review queue is the actual authority, not the verdict.',
       'Because drift and grounding share one call, a prompt-injected response could in principle influence both verdicts at once. Splitting the call would not fix that — both would still read the same attacker-influenced text.',
       'The audit log is tamper-evident, not append-only. The table is still writable: deletion is detectable, not prevented, and rows written before chaining began cannot be verified either way.',

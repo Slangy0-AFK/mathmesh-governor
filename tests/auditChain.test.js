@@ -5,8 +5,9 @@ import { appendAudit, verifyChain } from '../governor/shared/auditChain.ts';
 function createAuditService() {
   const rows = [];
   let nextId = 1;
+  let pending = Promise.resolve();
 
-  return {
+  const service = {
     rows,
     entities: {
       AuditLog: {
@@ -31,6 +32,14 @@ function createAuditService() {
       },
     },
   };
+  service.auditLedger = {
+    withAppendLock: async (callback) => {
+      const run = pending.then(() => callback(service.entities.AuditLog));
+      pending = run.then(() => undefined, () => undefined);
+      return await run;
+    },
+  };
+  return service;
 }
 
 test('a correctly signed audit chain verifies', async () => {
@@ -42,6 +51,15 @@ test('a correctly signed audit chain verifies', async () => {
   assert.equal(result.ok, true);
   assert.equal(result.checked, 2);
   assert.deepEqual(result.problems, []);
+});
+
+test('concurrent appends form one consecutive chain', async () => {
+  const service = createAuditService();
+  await Promise.all(Array.from({ length: 40 }, (_, i) =>
+    appendAudit(service, { event_type: 'TEST_EVENT', details: String(i) })
+  ));
+  assert.deepEqual(service.rows.map((row) => row.seq), Array.from({ length: 40 }, (_, i) => i + 1));
+  assert.equal((await verifyChain(service)).ok, true);
 });
 
 test('editing recorded facts is detected', async () => {

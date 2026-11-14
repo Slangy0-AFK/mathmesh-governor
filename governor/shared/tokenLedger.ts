@@ -7,9 +7,8 @@
  *
  * Two honesty notes that must not be buried:
  *
- * 1. Every count here is an ESTIMATE. InvokeLLM does not report provider usage, so
- *    tokens are approximated at 4 characters per token. Treat the numbers as a budget
- *    unit, not as a bill.
+ * 1. Reservations use estimates. Generation is reconciled to provider usage when
+ *    available; otherwise counts use 4 characters per token. Neither is a bill.
  *
  * 2. The harness's own overhead is charged to the same budget. The drift judge and the
  *    dedup check are model calls the harness chose to make, and a token-saving harness
@@ -115,11 +114,13 @@ export async function reconcileTokens(
   let usageNote = '';
 
   // Prefer provider-reported usage when available.
-  if (actual.providerUsage && actual.providerUsage.input !== null && actual.providerUsage.input !== undefined && 
-      actual.providerUsage.output !== null && actual.providerUsage.output !== undefined) {
-    inTokens = actual.providerUsage.input ?? 0;
-    outTokens = actual.providerUsage.output ?? 0;
-    total = actual.providerUsage.total ?? (inTokens + outTokens);
+  const usage = actual.providerUsage;
+  const validCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+  if (usage && validCount(usage.input) && validCount(usage.output) &&
+      (usage.total == null || validCount(usage.total))) {
+    inTokens = usage.input;
+    outTokens = usage.output;
+    total = usage.total ?? (inTokens + outTokens);
     usageSource = 'provider';
     usageNote = `Reconciled to provider-reported usage: ${inTokens} input + ${outTokens} output = ${total} total tokens.`;
   } else {

@@ -5,17 +5,12 @@
  * to create external anchors of the audit chain head. External anchoring makes it harder
  * for an attacker to retroactively tamper with the audit log.
  *
- * Deployment note: The actual mechanism for storing anchors externally depends on your
- * infrastructure. Options include:
- * 1. Commit to a git repository (read-only from this app's perspective)
- * 2. POST to an external audit service with signature verification
- * 3. Write to a ledger or append-only log
- * 4. Generate a file for manual/operator verification
+ * Storage independence and retention depend on the operator's S3 account and policy.
  */
 
 import { createAppClientFromRequest } from '../../../server/runtime.js';
-import { recordAuditAnchor, generateAuditSnapshot } from '../../shared/auditAnchoring.ts';
-import { sha256Hex } from '../../shared/auditChain.ts';
+import { S3Client } from '@aws-sdk/client-s3';
+import { storeAuditSnapshot, generateAuditSnapshot } from '../../shared/auditAnchoring.ts';
 
 export default async function(req: Request): Promise<Response> {
   try {
@@ -37,9 +32,10 @@ export default async function(req: Request): Promise<Response> {
       });
     }
 
-    // Determine anchor type from environment or request body
     const body = await req.json().catch(() => ({}));
-    const anchorType = body?.anchorType || process.env.AUDIT_ANCHOR_TYPE || 'manual';
+    const bucket = process.env.AUDIT_SNAPSHOT_S3_BUCKET;
+    const region = process.env.AWS_REGION;
+    if (!bucket || !region) throw new Error('AUDIT_SNAPSHOT_S3_BUCKET and AWS_REGION must be configured.');
 
     // Generate a snapshot suitable for external storage
     const snapshot = generateAuditSnapshot(
@@ -48,26 +44,20 @@ export default async function(req: Request): Promise<Response> {
       process.env.npm_package_version || 'unknown'
     );
 
-    // In a real deployment, here you would:
-    // 1. Call your external anchor service
-    // 2. Commit to git (via an external script or service)
-    // 3. Write to a ledger
-    // etc.
-
-    // For now, just record the anchor metadata locally
-    const anchor = await recordAuditAnchor(
-      svc,
-      { seq: head.seq, hash: head.row_hash },
-      anchorType as any,
-      `snapshot-seq-${head.seq}`
-    );
+    const client = new S3Client({ region });
+    let location;
+    try {
+      location = await storeAuditSnapshot(client, bucket, snapshot);
+    } finally {
+      client.destroy();
+    }
 
     return Response.json({
       ok: true,
-      message: 'Audit chain anchored',
-      anchor,
+      message: 'Audit snapshot stored and read back from S3.',
+      anchor: { seq: head.seq, hash: head.row_hash, ...location },
       snapshot: body?.includeSnapshot ? snapshot : undefined,
-      note: 'The snapshot should be stored in your external anchor service. This function only records metadata locally.',
+      note: 'Independent control and immutability depend on the S3 account and its retention policies.',
     });
   } catch (error) {
     return Response.json({ error: (error as Error).message }, { status: 500 });

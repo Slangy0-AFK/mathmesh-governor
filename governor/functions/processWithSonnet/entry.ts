@@ -110,15 +110,15 @@ ${optimizedPayload}${contextBlock}`;
 
     let result: any;
     try {
-      result = await svc.integrations.Core.InvokeLLM({ prompt, model: selectedModel });
+      result = await svc.integrations.Core.InvokeLLMWithUsage({ prompt, model: selectedModel });
     } catch (llmError) {
       // The reservation must not outlive a call that never happened.
       await refundTokens(svc, budget.reservationId, `model call failed: ${(llmError as Error).message}`);
       throw llmError;
     }
 
-    const responseText = typeof result === 'string' ? result : (result as any)?.response || JSON.stringify(result);
-    const providerUsage = (result as any)?.__usage__ || { input: null, output: null, total: null };
+    const responseText = typeof result.response === 'string' ? result.response : JSON.stringify(result.response);
+    const providerUsage = result.usage;
 
     const reconciled = await reconcileTokens(svc, budget.reservationId, {
       promptText: prompt, responseText, providerUsage,

@@ -67,10 +67,10 @@ export default function TokenBudgetPanel() {
         </Button>
       </div>
       <p className="text-xs text-slate-500 leading-relaxed mb-3">
-  Spend is bounded in estimated tokens per agent, not in requests; long requests cost more
-  than short ones. Every number here is a chars/4 estimate because the platform does not report
-  provider usage. These estimated limits are not a provider bill or charge cap and apply only
-  to requests sent through this app.
+  Reservations use estimated tokens per agent, not requests; long requests cost more
+  than short ones. Generation is reconciled to provider usage when available; other
+  counts use chars/4 estimates. These limits are not a provider bill or charge cap and
+  apply only to requests sent through this app.
         {policy?.enforce_token_budget === false && ' ENFORCEMENT IS OFF — spend is measured but never denied.'}
       </p>
 
@@ -79,7 +79,7 @@ export default function TokenBudgetPanel() {
       <div className="rounded-lg bg-slate-50 px-3 py-2 mb-3">
         <p className="text-xs text-slate-600">
           Harness overhead this window: <span className="font-semibold">{overhead.toLocaleString()}</span> of{' '}
-          <span className="font-semibold">{total.toLocaleString()}</span> est. tokens ({overheadPct}%).
+          <span className="font-semibold">{total.toLocaleString()}</span> tokens ({overheadPct}%).
         </p>
         <p className="text-xs text-slate-500 mt-0.5">
           Model calls made by the checks are included in this estimate.

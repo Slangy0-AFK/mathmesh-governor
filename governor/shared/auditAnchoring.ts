@@ -7,12 +7,10 @@
  * an attacker would need to compromise both the internal database AND the external
  * anchor store.
  *
- * Common anchoring strategies:
- * 1. Signed commits to a public git repository
- * 2. Timestamped records in an external audit service
- * 3. Blockchain/ledger entries (if appropriate for your governance model)
- * 4. Physically signed printouts (for high-security environments)
  */
+
+import { randomUUID } from 'node:crypto';
+import { GetObjectCommand, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3';
 
 export interface AuditAnchor {
   seq: number;
@@ -23,35 +21,24 @@ export interface AuditAnchor {
   verified: boolean;
 }
 
-/**
- * Record an anchor point for the current chain head.
- * This should be called periodically (e.g., daily or after major events).
- *
- * The actual external storage is delegated to the operator's infrastructure.
- * This function records the anchor metadata so that future verifications can
- * cross-check against the external record.
- */
-export async function recordAuditAnchor(
-  svc: any,
-  chainHead: { seq: number; hash: string },
-  anchorType: AuditAnchor['anchorType'],
-  externalReference: string,
-): Promise<AuditAnchor> {
-  const anchor: AuditAnchor = {
-    seq: chainHead.seq,
-    hash: chainHead.hash,
-    timestamp: new Date().toISOString(),
-    externalReference,
-    anchorType,
-    verified: false,
-  };
-
-  // Create an AuditAnchor entity to track all external anchors
-  await svc.entities.AuditAnchor?.create(anchor).catch(() => {
-    console.warn(`AuditAnchor entity not yet initialized; anchor metadata will not be persisted.`);
-  });
-
-  return anchor;
+export async function storeAuditSnapshot(client: S3Client, bucket: string, snapshot: string) {
+  const key = `audit-snapshots/${randomUUID()}.json`;
+  const written = await client.send(new PutObjectCommand({
+    Bucket: bucket, Key: key, Body: snapshot, ContentType: 'application/json',
+  }));
+  const stored = await client.send(new GetObjectCommand({
+    Bucket: bucket, Key: key, VersionId: written.VersionId,
+  }));
+  if (!stored.Body) throw new Error('External audit snapshot readback returned no body.');
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of stored.Body as AsyncIterable<Uint8Array>) {
+    size += chunk.length;
+    if (size > 65536) throw new Error('External audit snapshot readback exceeded the size limit.');
+    chunks.push(Buffer.from(chunk));
+  }
+  if (!Buffer.concat(chunks).equals(Buffer.from(snapshot))) throw new Error('External audit snapshot readback did not match.');
+  return { bucket, key, versionId: written.VersionId || null };
 }
 
 /**
@@ -64,7 +51,7 @@ export async function verifyAuditAnchor(
   anchor: AuditAnchor,
 ): Promise<{ verified: boolean; matches: boolean; detail: string }> {
   // Fetch the record at anchor.seq from the chain
-  const rows = await svc.entities.AuditLog.list('-seq', 2000).catch(() => []);
+  const rows = await svc.entities.AuditLog.list('-seq', 2000);
   const ordered = [...rows].reverse();
   const recordAtSeq = ordered.find((r: any) => r.seq === anchor.seq);
 
@@ -124,9 +111,5 @@ export function generateAuditSnapshot(
       seq: chainHead.seq,
       hash: chainHead.hash,
     },
-    // In a real deployment, you would include additional metadata here:
-    // - Operator signature (if using manual verification)
-    // - Public key for verification
-    // - Reference to external anchor location
   }, null, 2);
 }

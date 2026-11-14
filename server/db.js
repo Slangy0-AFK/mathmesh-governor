@@ -67,7 +67,7 @@ function orderBy(sort = '-created_date') {
       : field === 'seq'
         ? "(data->>'seq')::numeric"
         : `data->>'${field}'`;
-  return `${column} ${descending ? 'DESC' : 'ASC'}, id ASC`;
+  return `${column} ${descending ? 'DESC' : 'ASC'}${field === 'seq' ? ' NULLS LAST' : ''}, id ASC`;
 }
 
 function decodeRow(row) {
@@ -97,6 +97,39 @@ export const tokenLedger = {
         async create(data) {
           const inserted = await client.query(
             "INSERT INTO app_records (entity, data, created_at, updated_at) VALUES ('TokenSpend', $1::jsonb, clock_timestamp(), clock_timestamp()) RETURNING id, created_at, updated_at, data",
+            [JSON.stringify(data)],
+          );
+          return decodeRow(inserted.rows[0]);
+        },
+      });
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  },
+};
+
+export const auditLedger = {
+  async withAppendLock(callback) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended('audit-chain:append', 0))");
+      const result = await callback({
+        async list(_sort, limit) {
+          const rows = await client.query(
+            "SELECT id, created_at, updated_at, data FROM app_records WHERE entity = 'AuditLog' ORDER BY (data->>'seq')::numeric DESC NULLS LAST, id ASC LIMIT $1",
+            [limit],
+          );
+          return rows.rows.map(decodeRow);
+        },
+        async create(data) {
+          const inserted = await client.query(
+            "INSERT INTO app_records (entity, data) VALUES ('AuditLog', $1::jsonb) RETURNING id, created_at, updated_at, data",
             [JSON.stringify(data)],
           );
           return decodeRow(inserted.rows[0]);

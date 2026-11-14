@@ -1,7 +1,7 @@
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { authenticateRequest } from './auth.js';
-import { entityStore, tokenLedger } from './db.js';
+import { auditLedger, entityStore, tokenLedger } from './db.js';
 import { invokeModel } from './model.js';
 
 const functionNames = new Set([
@@ -18,8 +18,7 @@ const entities = new Proxy({}, {
 /**
  * Wrap invokeModel to attach usage metadata while maintaining backward compatibility.
  * For structured responses (objects), the usage is attached as a non-enumerable property.
- * For text responses (strings), we return the original string for backward compatibility,
- * but the usage is still available through the processWithSonnet path which handles it specially.
+ * Text responses remain strings; callers needing usage can use InvokeLLMWithUsage.
  */
 function createInvokeLLMWrapper() {
   return async (args) => {
@@ -42,7 +41,9 @@ function createInvokeLLMWrapper() {
 }
 
 export function createAppClientFromRequest(request) {
-  const serviceRole = { entities, tokenLedger, integrations: { Core: { InvokeLLM: createInvokeLLMWrapper() } } };
+  const serviceRole = { entities, tokenLedger, auditLedger, integrations: { Core: {
+    InvokeLLM: createInvokeLLMWrapper(), InvokeLLMWithUsage: invokeModel,
+  } } };
   return {
     auth: { me: () => authenticateRequest(request) },
     asServiceRole: serviceRole,

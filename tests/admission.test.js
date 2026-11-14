@@ -68,6 +68,9 @@ function createService({ policy = {}, agents = [], tickets = [], spends = [], au
 
   return {
     entities, tables,
+    auditLedger: {
+      withAppendLock: async (callback) => await callback(entities.AuditLog),
+    },
     tokenLedger: {
       windowSpend: async (agentId, windowSeconds) => tables.TokenSpend
         .filter((row) => row.agent_id === agentId && row.phase !== 'refunded' &&

@@ -76,11 +76,41 @@ review. The generic PostgreSQL table does not apply row-level security.
   address. DNS failures and mixed public/private answers are blocked.
 - Token limits are estimated (chars/4), not a provider bill. Configure provider
   billing alerts and spend caps separately. PostgreSQL serializes concurrent
-  reservations for each agent across application instances; actual usage may
-  still exceed an estimate when a model call is reconciled.
+  reservations for each agent across application instances; generation is
+  reconciled to provider-reported usage when available, and actual usage may
+  still exceed an estimate. Other model overhead remains estimated.
 - CI exercises concurrent reservations against PostgreSQL. To run that test
   locally, set `TOKEN_LEDGER_TEST_DATABASE_URL` to a disposable test database
   before running `npm run test:unit`; it creates application tables there.
+- Audit appends are serialized in PostgreSQL across application instances. All
+  writers must use the chained writer; direct SQL and entity writes bypass it.
+
+### External audit snapshots
+
+Provision an S3 bucket in a separately administered AWS account, with versioning,
+Object Lock retention and access controls managed independently of the app.
+Set `AUDIT_SNAPSHOT_S3_BUCKET` and `AWS_REGION` on the server and provide AWS
+credentials via the standard SDK credential chain. Grant the app only the S3
+permissions needed to put and read objects under `audit-snapshots/` (including
+versioned reads), without delete or retention-bypass permissions. Configure
+default Object Lock retention on the bucket; the app does not set or verify it.
+Never put credentials in the frontend or repository.
+
+Schedule the authenticated admin `anchorAuditChain` function. It writes a JSON
+snapshot containing the chain head, timestamp and build to a unique S3 object,
+then reads the stored version back and checks its contents. A failed write or
+readback is an error, not an anchor; a successful write followed by a failed
+readback may leave an orphaned object. Capture the returned bucket, key and
+version ID in independently controlled monitoring. If S3 versioning is disabled,
+the version ID may be absent and the object can be overwritten.
+
+An independent operator must periodically retrieve the retained snapshot using
+separate credentials and compare its sequence and hash with the corresponding
+audit record, including checking for missing later records. The app does not
+automatically perform that independent comparison. S3 readback alone proves
+neither independent administration nor immutability; bucket policies, retention,
+account separation, monitoring and verification must be checked separately.
+Existing local placeholder anchors are not evidence of external storage.
 
 ## Monitoring for failures
 
