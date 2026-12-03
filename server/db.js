@@ -38,6 +38,15 @@ export async function initializeDatabase() {
     );
     CREATE INDEX IF NOT EXISTS app_records_entity_created_idx ON app_records (entity, created_at DESC);
     CREATE INDEX IF NOT EXISTS app_records_data_gin_idx ON app_records USING gin (data);
+    CREATE INDEX IF NOT EXISTS app_records_audit_head_idx
+      ON app_records (((data->>'seq')::numeric) DESC NULLS LAST, id ASC)
+      WHERE entity = 'AuditLog';
+    CREATE INDEX IF NOT EXISTS app_records_token_window_idx
+      ON app_records ((data->>'agent_id'), created_at)
+      WHERE entity = 'TokenSpend' AND data->>'phase' IS DISTINCT FROM 'refunded';
+    CREATE INDEX IF NOT EXISTS app_records_admission_window_idx
+      ON app_records ((data->>'agent_id'), created_at, id)
+      WHERE entity = 'AdmissionTicket' AND data->>'rejected' IS DISTINCT FROM 'true';
   `);
 
   const email = process.env.INITIAL_ADMIN_EMAIL?.trim().toLowerCase();
@@ -110,6 +119,18 @@ export const tokenLedger = {
     } finally {
       client.release();
     }
+  },
+};
+
+export const admissionLedger = {
+  async recent(agentId, windowStart) {
+    const result = await pool.query(`
+      SELECT id, created_at, updated_at, data FROM app_records
+      WHERE entity = 'AdmissionTicket' AND data->>'agent_id' = $1
+        AND data->>'rejected' IS DISTINCT FROM 'true' AND created_at >= $2::timestamptz
+      ORDER BY created_at ASC, id ASC
+    `, [agentId, windowStart]);
+    return result.rows.map(decodeRow);
   },
 };
 

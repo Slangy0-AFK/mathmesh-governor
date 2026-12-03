@@ -1,12 +1,12 @@
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { authenticateRequest } from './auth.js';
-import { auditLedger, entityStore, tokenLedger } from './db.js';
+import { admissionLedger, auditLedger, entityStore, tokenLedger } from './db.js';
 import { invokeModel } from './model.js';
 
 const functionNames = new Set([
   'admissionControl', 'anchorAuditChain', 'egressProxy', 'harnessSelfTest', 'health', 'issueAgentKey',
-  'killSwitch', 'metrics', 'processWithSonnet', 'ragRetrieve', 'recordAudit',
+  'killSwitch', 'metrics', 'processWithSonnet', 'processWithSonnetBatch', 'ragRetrieve', 'recordAudit',
   'runDriftEval', 'semanticDedupCheck', 'testExternalModel', 'tripwireCheck',
   'verifyAuditChain', 'verifyOutput',
 ]);
@@ -41,7 +41,7 @@ function createInvokeLLMWrapper() {
 }
 
 export function createAppClientFromRequest(request) {
-  const serviceRole = { entities, tokenLedger, auditLedger, integrations: { Core: {
+  const serviceRole = { entities, admissionLedger, tokenLedger, auditLedger, integrations: { Core: {
     InvokeLLM: createInvokeLLMWrapper(), InvokeLLMWithUsage: invokeModel,
   } } };
   return {

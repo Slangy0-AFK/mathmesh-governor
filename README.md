@@ -201,7 +201,8 @@ with a direct HTTP request. Replace the values below with your own agent ID,
 issued key, and running app URL.
 
 ```bash
-curl -X POST http://localhost:5173/api/processWithSonnet \
+curl -X POST http://localhost:5173/api/functions/processWithSonnet \
+  -H "Authorization: Bearer <admin-session-token>" \
   -H "Content-Type: application/json" \
   -d '{
     "agentId": "Scanner_3",
@@ -214,7 +215,91 @@ curl -X POST http://localhost:5173/api/processWithSonnet \
 
 The standalone API listens on port 3001 by default, and Vite proxies `/api` to
 it on port 5173. Authenticate as an administrator to obtain a bearer token
-before calling protected endpoints.
+from `POST /api/auth/login` (`{"email":"...","password":"..."}`) before
+calling protected endpoints. The example action must be allowed for the agent.
+
+### Integrating a Zeta-style runner
+
+The runner can send individual requests to `POST /api/functions/processWithSonnet`
+or up to 20 requests to `POST /api/functions/processWithSonnetBatch`, with the
+same administrator bearer token. A batch body is:
+
+```json
+{
+  "items": [
+    { "agentId": "Scanner_3", "agentKey": "<issued-agent-key>", "action": "Fetch_Database_Record", "payload": "First inference input" },
+    { "agentId": "Scanner_3", "agentKey": "<issued-agent-key>", "action": "Fetch_Database_Record", "payload": "Second inference input" }
+  ]
+}
+```
+
+Each item may also supply `context`, `model`, and `sessionNonce` as for the
+single endpoint. Batch items use inline admission and must not supply
+`admissionTicket`. Results are in input order as
+`{"results":[{"index":0,"status":200,"body":{...}}, ...]}`. The HTTP 200
+for the envelope is **not** approval: check every item's status and body. A
+denied or failed item does not stop later items. Processing is sequential, not
+parallel, and each item independently checks identity, key, lifecycle, policy,
+tool permissions, rate/loop limits, and budget; it has its own reservation,
+settlement and audit events. A 500 may mean a model call occurred but settlement
+or audit failed: inspect the ledger and server logs before retrying. An interrupted
+batch may have partially executed, and the API does not provide idempotency keys
+or a progress query.
+
+The default loop breaker rejects the fourth consecutive identical action in the
+60-second admission window; default rate and token limits are 20 admissions per
+60 seconds and 40,000 estimated tokens per hour per agent. A batch does not change
+these limits. Do not change action names to evade the loop breaker or retry a denial
+as if it were an approval. A 200K-token experiment cannot be assumed to fit in
+one default hourly budget. With one action and 175 payload tokens per block, the
+loop breaker alone implies a long-run ceiling of about 3 × 175 / 60 = 8.75
+payload tokens/s, before other costs; this is consistent with the reported 8.77,
+but does not by itself prove the cause of every measured delay.
+
+Concurrent requests are not a strictly serialized quota: admission reservation
+and ranking are separate database operations, and the standalone ticket consumer
+is a read followed by an update. Batch processing is sequential within one
+envelope, but multiple callers can still race. Do not rely on these controls as
+an atomic concurrency or billing limit; enforce independent provider spend limits.
+
+Larger single, genuinely independent inference requests can amortize overhead:
+the existing endpoint accepts payloads up to 8,000 characters, subject to the
+estimated 6,000-token request budget and window budget (including prompt wrappers
+and estimated output). It estimates tokens as characters divided by four; this is
+not a tokenizer or a hard 6,000-token limit. The provider adapter also caps the
+complete prompt at 40,000 **characters**, not 40,000 tokens, and requests up to
+2,048 output tokens. The runner must use the model's tokenizer, allow for the
+server's prompt wrapper and output, and enforce both the 6,000-token request
+ceiling and the model's 40,000-token context window independently. Actual
+provider usage can exceed the reservation estimate.
+
+MathMesh invokes its configured model provider; this interface does not govern
+or settle inference performed separately by the runner. Configure an existing
+compatible HTTPS provider with `MODEL_PROVIDER=compatible`, `MODEL_ENDPOINT`,
+`MODEL_ID`, and `MODEL_API_KEY` if Zeta is exposed as a compatible chat-completions
+provider. The endpoint must satisfy the server's HTTPS restrictions. Do not treat
+standalone admission as authorization to run external inference outside this path.
+
+For a reproducible **synthetic**, non-Zeta comparison using real PostgreSQL and a
+simulated 156.366 tokens/s prefill provider, run the following against a disposable
+database only. It creates application tables and records; it does not authenticate
+the test HTTP transport or call a real model.
+
+```bash
+DATABASE_URL='<disposable-postgres-url>' \
+HARNESS_SIGNING_SECRET='<test-only-secret>' \
+MATHMESH_DISPOSABLE_BENCHMARK_DB=yes \
+node --import tsx tests/load/governance-benchmark.js
+```
+
+On one local PostgreSQL run, three 175-estimated-token blocks achieved 41.81
+payload tokens/s as individual calls and 43.13 in a batch; three 1,750-token
+blocks achieved 123.21 and 123.35 respectively. Measured non-prefill time for
+the four runs was 265, 118, 100, and 160 ms respectively. Randomized decoys and
+small samples affect these numbers; they do not measure real Zeta inference,
+network/authentication overhead, 200K retrieval quality, or sustained rate and
+hourly-budget waits. Batching chiefly saves HTTP/session overhead, not model
+prefill, and is not evidence that the full experiment meets a throughput target.
 
 ### 4) Expected results
 
@@ -230,8 +315,8 @@ When the agent is misconfigured or blocked, you should expect:
 
 - `403` with `Admission denied...` when the identity is unknown, revoked,
   frozen, or the wrong key is supplied
-- `429` with a token-budget or rate-limit denial when the identity exceeds its
-  configured limits
+- `403` for admission rate-limit or loop-breaker denials; `429` for a token
+  reservation denial in the model path
 - `HALTED` status in the UI run log when the server stops the request before
   output is returned
 
@@ -257,7 +342,7 @@ server-side, audited, and fail closed if the enforcement path is unreachable.
 | Agent identity | Server-side | 256-bit key; only SHA-256 hash stored; unknown IDs refused, not auto-registered |
 | Kill switch | Server-side | Global stop + per-agent freeze/revoke; checked at admission |
 | Token budget | Server-side | Reservations are serialized per agent in PostgreSQL before `InvokeLLM`; denial returns 429 |
-| Rate limit | Server-side | Per-identity window; ordered at reservation, not read-then-write |
+| Rate limit | Server-side | Per-identity window; reservation and ranking are separate operations and may race |
 | Egress allowlist | Server-side, proxy-scoped | Requires public DNS answers and pins connections to a checked address; only covers traffic through the proxy |
 | Output signature | Server-side | HMAC-SHA256 under a secret the client never sees |
 | Audit chain | Server-side | Sequence + prev-hash + row-hash + HMAC; tamper-evident |

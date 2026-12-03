@@ -6,9 +6,9 @@
  * model. Now every spend path calls admitRequest() itself, so skipping the gate is
  * not a thing a caller can choose to do.
  *
- * Rate limiting is reserve-then-rank, not count-then-act: each request first writes
- * its own reservation, then checks whether it is among the first N in the window.
- * Concurrent requests therefore cannot all read a stale count and all be admitted.
+ * Rate limiting writes a reservation before ranking the window. Reservation and
+ * ranking are separate database operations, so callers must not assume a strictly
+ * serialized quota under concurrent requests.
  */
 
 import { loadPolicy, type HarnessPolicy } from './harnessPolicy.ts';
@@ -17,6 +17,7 @@ import { generateNonce } from './semanticDrift.ts';
 import { verifyAgentKey } from './agentKeys.ts';
 import { appendAudit } from './auditChain.ts';
 import { windowSpend } from './tokenLedger.ts';
+import { reportFunctionError } from './observability.ts';
 
 export interface AdmissionVerdict {
   admitted: boolean;
@@ -41,11 +42,14 @@ export interface AdmissionVerdict {
   policy?: HarnessPolicy;
 }
 
-async function audit(svc: any, fields: Record<string, unknown>) {
+async function audit(svc: any, fields: Record<string, unknown>, required = false) {
   try {
     // Chained writer, so an admission decision cannot be quietly edited out later.
     await appendAudit(svc, { server_enforced: true, gate: 'Admission', ...fields });
-  } catch { /* auditing must never be the reason a deny fails to apply */ }
+  } catch (error) {
+    await reportFunctionError('admission audit', error);
+    if (required) throw error;
+  }
 }
 
 /**
@@ -145,7 +149,7 @@ export async function admitRequest(
   });
 
   const windowStart = new Date(Date.now() - policy.window_seconds * 1000).toISOString();
-  const recent = await svc.entities.AdmissionTicket.filter({ agent_id: agentId }, '-created_date', 200);
+  const recent = await svc.admissionLedger.recent(agentId, windowStart);
 
   const inWindow = recent
     .filter((t: any) => !t.rejected && t.created_date >= windowStart)
@@ -154,6 +158,11 @@ export async function admitRequest(
     .sort((a: any, b: any) => (a.created_date === b.created_date ? String(a.id).localeCompare(String(b.id)) : String(a.created_date).localeCompare(String(b.created_date))));
 
   const position = inWindow.findIndex((t: any) => t.id === reservation.id) + 1;
+
+  if (position === 0) {
+    await svc.entities.AdmissionTicket.update(reservation.id, { rejected: true });
+    throw new Error('Admission reservation is missing from the current window.');
+  }
 
   if (position > policy.max_runs_per_window) {
     await svc.entities.AdmissionTicket.update(reservation.id, { rejected: true });
@@ -211,12 +220,17 @@ export async function admitRequest(
     );
   }
 
-  await audit(svc, {
-    event_type: 'ADMISSION_PASS', agent_id: agentId, session_nonce: sessionNonce, action,
-    tokens_total: 0,
-    details: `Admitted. ${keyVerdict.reason} Role "${agent.role}" (${gate.reason}). ${position}/${policy.max_runs_per_window} in the ${policy.window_seconds}s window. Consecutive repeats: ${repeatCount}.`,
-    enforcement: 'none',
-  });
+  try {
+    await audit(svc, {
+      event_type: 'ADMISSION_PASS', agent_id: agentId, session_nonce: sessionNonce, action,
+      tokens_total: 0,
+      details: `Admitted. ${keyVerdict.reason} Role "${agent.role}" (${gate.reason}). ${position}/${policy.max_runs_per_window} in the ${policy.window_seconds}s window. Consecutive repeats: ${repeatCount}.`,
+      enforcement: 'none',
+    }, true);
+  } catch (error) {
+    await svc.entities.AdmissionTicket.update(reservation.id, { rejected: true });
+    throw error;
+  }
   await svc.entities.AgentIdentity.update(agent.id, {
     total_runs: (agent.total_runs || 0) + 1,
     session_nonce: sessionNonce,

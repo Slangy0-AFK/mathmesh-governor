@@ -9,14 +9,7 @@ import { reserveTokens, reconcileTokens, refundTokens } from '../../shared/token
 import { optimizeModelInput } from '../../shared/inputOptimizer.ts';
 import { reportFunctionError } from '../../shared/observability.ts';
 
-export default async function(req: Request): Promise<Response> {
-  try {
-    const appClient = createAppClientFromRequest(req);
-    const user = await appClient.auth.me();
-    if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
-    if (user.role !== 'admin') return Response.json({ error: 'Admin only — model processing uses the app account.' }, { status: 403 });
-
-    const body = await req.json();
+export async function processRequest(svc: any, body: any): Promise<Response> {
     const { payload, action, agentId, context, model, admissionTicket } = body;
     const selectedModel = typeof model === 'string' && model.trim().length > 0 ? model : 'automatic';
 
@@ -35,7 +28,6 @@ export default async function(req: Request): Promise<Response> {
     // this function runs admission itself. There is no third option, so calling this
     // endpoint directly no longer skips identity, the kill switch, the tool gate, the
     // rate limit or the loop breaker.
-    const svc = appClient.asServiceRole;
     let admissionSource = 'ticket';
     if (admissionTicket) {
       const spent = await consumeTicket(svc, {
@@ -58,9 +50,15 @@ export default async function(req: Request): Promise<Response> {
           haltedAt: verdict.haltedAt, enforcement: verdict.enforcement, serverEnforced: true,
         }, { status: 403 });
       }
-      await consumeTicket(svc, {
+      const spent = await consumeTicket(svc, {
         ticket: verdict.ticket!, agentId, action, consumedBy: 'processWithSonnet (inline admission)',
       });
+      if (!spent.ok) {
+        return Response.json({
+          error: `Admission denied: ${spent.reason}`,
+          haltedAt: 'Admission', enforcement: 'none', serverEnforced: true,
+        }, { status: 403 });
+      }
     }
 
     // Reduce the actual model input on the server, before budget reservation. This is
@@ -163,6 +161,16 @@ ${optimizedPayload}${contextBlock}`;
       decoyIds: decoys.decoyIds,
       decoyPlacement: decoys.placement,
     });
+}
+
+export default async function(req: Request): Promise<Response> {
+  try {
+    const appClient = createAppClientFromRequest(req);
+    const user = await appClient.auth.me();
+    if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
+    if (user.role !== 'admin') return Response.json({ error: 'Admin only — model processing uses the app account.' }, { status: 403 });
+
+    return await processRequest(appClient.asServiceRole, await req.json());
   } catch (error) {
     await reportFunctionError('processWithSonnet', error);
     return Response.json({ error: (error as Error).message }, { status: 500 });

@@ -79,6 +79,11 @@ review. The generic PostgreSQL table does not apply row-level security.
   reservations for each agent across application instances; generation is
   reconciled to provider-reported usage when available, and actual usage may
   still exceed an estimate. Other model overhead remains estimated.
+- Admission windows and audit heads use partial indexes created at startup.
+  Index creation may take time and block writes on a large existing table; plan
+  maintenance accordingly. Admission reservation/ranking and standalone ticket
+  consumption are not atomic across concurrent requests. Do not treat either as
+  a strict concurrency or provider billing bound.
 - CI exercises concurrent reservations against PostgreSQL. To run that test
   locally, set `TOKEN_LEDGER_TEST_DATABASE_URL` to a disposable test database
   before running `npm run test:unit`; it creates application tables there.
