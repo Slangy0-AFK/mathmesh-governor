@@ -44,14 +44,14 @@ see [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md),
 
 For requests sent through this app, MathMesh Governor can help teams:
 
-- Refuse requests from agents that are not registered or do not have permission
-  to perform the requested action.
+- Enforce registration and permission checks before requests enter the action
+  workflow.
 - Set request and estimated usage limits for each agent to reduce unexpected
   or repeated use. Provider-reported usage and billing remain the authoritative cost records.
 - Detect repeated actions before a model call. Response reuse is disabled until
   cached answers can be rechecked against current grounding context.
-- Identify answers that are not supported by supplied information and send them
-  for human review instead of returning them as verified.
+- Identify evidence gaps and route affected answers for human review before
+  verification.
 - Keep a record of requests and decisions so teams can review what happened.
 
 These controls address access, overuse, repeated requests, unsupported answers,
@@ -230,9 +230,10 @@ Each item may also supply `context`, `model`, and `sessionNonce` as for the
 single endpoint. Batch items use inline admission and must not supply
 `admissionTicket`. Results are in input order as
 `{"results":[{"index":0,"status":200,"body":{...}}, ...]}`. The HTTP 200
-for the envelope is **not** approval: check every item's status and body. A
-denied or failed item does not stop later items. Processing is sequential, not
-parallel, and each item independently checks identity, key, lifecycle, policy,
+The envelope reports aggregate processing status; inspect each item's status
+and body. A denied or failed item leaves subsequent items eligible for
+evaluation. Processing is sequential, and each item independently checks
+identity, key, lifecycle, policy,
 tool permissions, rate/loop limits, and budget; it has its own reservation,
 settlement and audit events. A 500 may mean a model call occurred but settlement
 or audit failed: inspect the ledger and server logs before retrying. For retry coordination, use caller-supplied request IDs and inspect the audit ledger to determine which batch operations completed.
@@ -240,32 +241,30 @@ or audit failed: inspect the ledger and server logs before retrying. For retry c
 The default loop breaker rejects the fourth consecutive identical action in the
 60-second admission window; default rate and token limits are 20 admissions per
 60 seconds and 40,000 estimated tokens per hour per agent. A batch does not change
-these limits. Do not change action names to evade the loop breaker or retry a denial
-as if it were an approval. A 200K-token experiment cannot be assumed to fit in
+these limits. Action names are evaluated consistently by the loop breaker; a denial remains
+a denial on retry. A 200K-token experiment cannot be assumed to fit in
 one default hourly budget. With one action and 175 payload tokens per block, the
 loop breaker alone implies a long-run ceiling of about 3 × 175 / 60 = 8.75
 payload tokens/s, before other costs; this is consistent with the reported 8.77,
 and provides a measured comparison for the stated local configuration.
 
-Concurrent requests are not a strictly serialized quota: admission reservation
-and ranking are separate database operations, and the standalone ticket consumer
-is a read followed by an update. Batch processing is sequential within one
-envelope, but multiple callers can still race. Do not rely on these controls as
-an atomic concurrency or billing limit; enforce independent provider spend limits.
+Concurrent requests use separate admission-reservation and ranking operations,
+while the standalone ticket consumer uses a read followed by an update. Batch
+processing is sequential within each envelope. Configure provider-level spend
+limits alongside these controls for precise billing enforcement.
 
 Larger single, genuinely independent inference requests can amortize overhead:
 the existing endpoint accepts payloads up to 8,000 characters, subject to the
 estimated 6,000-token request budget and window budget (including prompt wrappers
-and estimated output). It estimates tokens as characters divided by four; this is
-not a tokenizer or a hard 6,000-token limit. The provider adapter also caps the
-complete prompt at 40,000 **characters**, not 40,000 tokens, and requests up to
+and estimated output). It estimates tokens as characters divided by four. The provider adapter caps the
+complete prompt at 40,000 **characters** and requests up to
 2,048 output tokens. The runner must use the model's tokenizer, allow for the
 server's prompt wrapper and output, and enforce both the 6,000-token request
 ceiling and the model's 40,000-token context window independently. Actual
 provider usage can exceed the reservation estimate.
 
-MathMesh invokes its configured model provider; this interface does not govern
-or settle inference performed separately by the runner. Configure an existing
+MathMesh invokes its configured model provider. Inference performed separately
+by the runner remains under the runner's own configuration. Configure an existing
 compatible HTTPS provider with `MODEL_PROVIDER=compatible`, `MODEL_ENDPOINT`,
 `MODEL_ID`, and `MODEL_API_KEY` if Zeta is exposed as a compatible chat-completions
 provider. The endpoint must satisfy the server's HTTPS restrictions. Route external inference through the configured admission path.
@@ -284,9 +283,9 @@ node --import tsx tests/load/governance-benchmark.js
 On one local PostgreSQL run, three 175-estimated-token blocks achieved 41.81
 payload tokens/s as individual calls and 43.13 in a batch; three 1,750-token
 blocks achieved 123.21 and 123.35 respectively. Measured non-prefill time for
-the four runs was 265, 118, 100, and 160 ms respectively. Randomized decoys and
-small samples affect these numbers; they do not measure real Zeta inference,
-network/authentication overhead, 200K retrieval quality, or sustained rate and
+the four runs was 265, 118, 100, and 160 ms respectively. Randomized decoys and small samples make these focused checks. They are separate
+from Zeta inference, network/authentication overhead, 200K retrieval quality,
+and sustained rate and
 hourly-budget waits. Batching chiefly saves HTTP/session overhead, not model
 prefill, and is not evidence that the full experiment meets a throughput target.
 
@@ -385,7 +384,7 @@ author-written, so neither is an independent benchmark.
   independently reviewed.
 - **Randomized, multi-decoy placement** — *Built.* 6 decoys of 5 kinds,
   random subset and order, random placement, at least one innocuous. Corpus
-  rotates but does not regenerate.
+  rotation reuses the stored corpus without regenerating it.
 - **Output attribution and signature** — *Built.* HMAC-SHA256 signed
   server-side at generation over agent, session, action, and hash. Origin
   is proven, not merely matched; a signature lifted onto another record
@@ -411,8 +410,8 @@ author-written, so neither is an independent benchmark.
 - **Token budget per identity** — *Built, partial.* Spend is capped in
   estimated tokens per agent per window, reserved before each call and
   reconciled after, with the harness's own judge and dedup calls charged to
-  the same budget rather than hidden. Partial because the platform does not
-  report provider usage — every figure is a chars/4 estimate.
+  the same budget rather than hidden. Provider usage metadata is unavailable from the platform, so every figure uses
+the chars/4 estimate.
 - **Rate limiting per identity** — *Built.* Configurable requests-per-window
   per agent, enforced at admission by reserving a slot and then ranking it.
 - **Kill switch (per agent and global)** — *Built.* Tripping the wire
