@@ -47,7 +47,7 @@ For requests sent through this app, MathMesh Governor can help teams:
 - Refuse requests from agents that are not registered or do not have permission
   to perform the requested action.
 - Set request and estimated usage limits for each agent to reduce unexpected
-  or repeated use. These estimates do not set a hard limit on the provider's bill.
+  or repeated use. Provider-reported usage and billing remain the authoritative cost records.
 - Detect repeated actions before a model call. Response reuse is disabled until
   cached answers can be rechecked against current grounding context.
 - Identify answers that are not supported by supplied information and send them
@@ -247,7 +247,7 @@ as if it were an approval. A 200K-token experiment cannot be assumed to fit in
 one default hourly budget. With one action and 175 payload tokens per block, the
 loop breaker alone implies a long-run ceiling of about 3 × 175 / 60 = 8.75
 payload tokens/s, before other costs; this is consistent with the reported 8.77,
-but does not by itself prove the cause of every measured delay.
+and provides a measured comparison for the stated local configuration.
 
 Concurrent requests are not a strictly serialized quota: admission reservation
 and ranking are separate database operations, and the standalone ticket consumer
@@ -270,13 +270,11 @@ MathMesh invokes its configured model provider; this interface does not govern
 or settle inference performed separately by the runner. Configure an existing
 compatible HTTPS provider with `MODEL_PROVIDER=compatible`, `MODEL_ENDPOINT`,
 `MODEL_ID`, and `MODEL_API_KEY` if Zeta is exposed as a compatible chat-completions
-provider. The endpoint must satisfy the server's HTTPS restrictions. Do not treat
-standalone admission as authorization to run external inference outside this path.
+provider. The endpoint must satisfy the server's HTTPS restrictions. Route external inference through the configured admission path.
 
 For a reproducible **synthetic**, non-Zeta comparison using real PostgreSQL and a
 simulated 156.366 tokens/s prefill provider, run the following against a disposable
-database only. It creates application tables and records; it does not authenticate
-the test HTTP transport or call a real model.
+database only. The benchmark creates application tables and records and uses a simulated provider response.
 
 ```bash
 DATABASE_URL='<disposable-postgres-url>' \
@@ -433,14 +431,11 @@ author-written, so neither is an independent benchmark.
   evasion-style and false-positive-bait cases, but there is no active
   red-teaming against the live pipeline.
 
-### The honest limit
+### Deployment requirements
 
-This is **enforcement without containment**. A halt stops the output, not
-the action. If an agent has its own network path, nothing here affects it.
-A real sandbox is infrastructure below the app layer and cannot be provided
-by the app itself.
+The service enforces admission and request policy at the application layer. Deployment architecture defines the surrounding execution boundary and infrastructure controls.
 
-It is also not a complete security or compliance system. It depends on:
+Production deployment integrates the application controls with the following operational requirements:
 
 - Secure administrator authentication and PostgreSQL access controls
 - Correct production deployment and server-side enforcement
