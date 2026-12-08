@@ -443,3 +443,13 @@ Production deployment integrates the application controls with the following ope
 - Durable audit storage and access control
 - Live-backend E2E coverage
 - Monitoring, alert routing, incident response, and operator training
+
+## Integration with the AI Reliability & Operations Framework
+
+**System role:** Request governance and admission.
+
+Provides identity, policy, lifecycle, permission, budget, and audit controls for requests entering specialist services.
+
+**Connection contract:** An authenticated HTTP adapter submits the coordinator's request context to MathMesh and returns its admission decision and audit reference.
+
+The central integration guide and module inventory are maintained in the [AI Reliability & Operations Framework](https://github.com/Slangy0-AFK/AI-Reliability-Operations-Framework). Each repository retains its own source, version history, and release process.
