@@ -376,8 +376,8 @@ author-written, so neither is an independent benchmark.
 
 - **Semantic detector instead of keyword matching** — *Implemented, not
   independently validated.* LLM-as-judge with a graded 0–1 score per decoy;
-  it is non-deterministic. The small author-written tuning set is a sanity
-  check, not a general detector evaluation.
+  it is probabilistic. The small author-written tuning set provides a sanity
+  check; broader detector performance is assessed separately.
 - **Threshold tuning and detector reporting** — *Built, limited evidence.* A
   24-case tuning set, threshold sweep, and keyword comparison are available.
   Held-out TPR/FPR results are not reported here; labels and cases are not
