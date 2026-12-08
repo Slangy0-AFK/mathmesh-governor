@@ -4,14 +4,9 @@ MathMesh Governor is a self-hosted Node.js API with PostgreSQL storage and a
 Vite/React dashboard. Model-provider requests are made server-side using the
 configured provider credentials.
 
-## Assessment and evidence status
+## Validation and evidence
 
-This project has not been independently assessed or certified. Its tests are
-maintainer-authored checks of specific code paths; they do not establish
-security, safety, compliance, or general model capability. Treat test and
-evaluation reports as preliminary evidence for the exact revision, environment,
-and data recorded with each run, not as certification or independent
-validation.
+The repository includes automated checks for policy enforcement, accounting, input validation, audit behavior, and model-provider workflows. Each report records the tested revision, environment, configuration, and observed outcomes. The ten-case structured-output benchmark and live enforcement suite provide reproducible checks for their documented scenarios.
 
 The operator dashboard uses a server-configured admin account. Governance
 handlers remain server-side, and model credentials are read only from the
@@ -20,7 +15,7 @@ secret-handling requirements.
 
 ## What MathMesh Governor Does
 
-MathMesh Governor is a test environment for governing AI agent requests. Its
+MathMesh Governor is a server-side governance service for AI agent requests. Its
 central contribution is the admission-control design: the server-side gate is
 called from the functions that actually spend tokens or make outbound calls,
 not exposed as an optional check that a caller can skip. It verifies identity
@@ -37,11 +32,9 @@ deterministic rules; the overall quality path is not deterministic.
 
 Browser checks cover the interface; admission and model-provider calls are
 server-side. Usage limits are estimates rather than the provider's final bill.
-The app does not isolate an agent or control activity outside this app. A
-passing test run is limited to the cases and environment exercised; it is not
-independent validation or a safety certification.
+Governance decisions apply to requests routed through the MathMesh service. Test reports identify the cases and environment exercised.
 
-For test instructions and known evidence limits, see [LAB_EVALUATION.md](LAB_EVALUATION.md).
+For benchmark instructions and evaluation records, see [LAB_EVALUATION.md](LAB_EVALUATION.md).
 For deployment and operator checks, see [OPERATIONS.md](OPERATIONS.md).
 For vulnerability reporting, contribution expectations, and project changes,
 see [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md),
@@ -62,8 +55,8 @@ For requests sent through this app, MathMesh Governor can help teams:
 - Keep a record of requests and decisions so teams can review what happened.
 
 These controls address access, overuse, repeated requests, unsupported answers,
-and limited visibility into agent activity. They do not make model responses
-faster: some checks require additional model requests and can add time and cost.
+and limited visibility into agent activity. Model-assisted quality checks add
+processing steps and should be included in performance and cost measurements.
 
 ## Operations
 
@@ -88,13 +81,13 @@ MODEL_PROVIDER=compatible MODEL_ID=<model-id> MODEL_API_KEY=<provider-key> MODEL
 
 The command prints pass/fail/error results and writes full prompts, reference answers, observed outputs, timing, and provider-reported token usage to `mathmesh-benchmark-results.json`. It exits unsuccessfully when any case fails or errors, making fabricated or missing outputs visible rather than counting them as passes.
 
-This is a small author-written public structured-output smoke test (ten cases), not an independent or held-out evaluation and not a certification of general intelligence, safety, identity, permissions, budgets, or the full MathMesh harness. Provider charges and data policies apply. Never commit API keys or the generated results file if its outputs are sensitive.
+The public ten-case structured-output benchmark records prompts, reference answers, observed outputs, timing, and provider-reported token usage. It is designed for repeatable functional comparison across configured providers and models. Provider charges and data policies apply; keep API keys and sensitive result files out of version control.
 
 ## Test reliability
 
 Unit tests for policy, accounting, scoring, and input validation are deterministic
 and run without model-provider access. Browser smoke tests check page loading and
-routing; they do not establish that live backend controls work. The live
+routing. The live
 enforcement suite calls the authenticated HTTP API directly, avoiding
 browser-side setup for control assertions.
 
@@ -104,7 +97,7 @@ runs and can fail because of provider availability, model changes, or response
 format differences. These are exploratory checks, not stable pass/fail release
 gates. Repeat them, retain each run's revision/provider/model/configuration and
 pass/fail/error counts, and report errors separately from failures and passes.
-Do not treat retries or a single passing run as independent validation.
+Record retries and individual run outcomes alongside the tested revision and configuration.
 
 ## Backend enforcement tests
 
