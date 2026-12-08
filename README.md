@@ -235,9 +235,7 @@ denied or failed item does not stop later items. Processing is sequential, not
 parallel, and each item independently checks identity, key, lifecycle, policy,
 tool permissions, rate/loop limits, and budget; it has its own reservation,
 settlement and audit events. A 500 may mean a model call occurred but settlement
-or audit failed: inspect the ledger and server logs before retrying. An interrupted
-batch may have partially executed, and the API does not provide idempotency keys
-or a progress query.
+or audit failed: inspect the ledger and server logs before retrying. For retry coordination, use caller-supplied request IDs and inspect the audit ledger to determine which batch operations completed.
 
 The default loop breaker rejects the fourth consecutive identical action in the
 60-second admission window; default rate and token limits are 20 admissions per
