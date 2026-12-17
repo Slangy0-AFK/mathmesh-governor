@@ -1,3 +1,5 @@
+MathMesh Governor is a pre-run control gate for AI: it checks requests before tokens are spent or outbound calls are made, so unsafe, unauthorized, or wasteful work can be stopped before it runs.
+
 ## Self-Hosted Application
 
 MathMesh Governor is a self-hosted Node.js API with PostgreSQL storage and a
